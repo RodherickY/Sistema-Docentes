@@ -1,0 +1,588 @@
+openapi: 3.0.3
+info:
+  title: SIGED API — Sistema Integral de Gestión Docente
+  version: 1.0.0-mvp
+  description: |
+    API REST del Monolito Modular SIGED (Laravel + Sanctum + PostgreSQL).
+    Todas las rutas protegidas requieren cabecera `Authorization: Bearer <token>`.
+    Los endpoints de descarga entregan binarios descomprimidos al vuelo desde almacenamiento privado.
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Servidor local Docker Compose (MVP)
+tags:
+  - name: Auth & RBAC (M1)
+  - name: Academic & Schedules (M2)
+  - name: Collaboration (M3)
+  - name: Shared Sessions (M4)
+  - name: Personal Sessions (M5)
+  - name: Weekly Planning (M6)
+  - name: Calendar (M7)
+  - name: Documentation (M8)
+  - name: Notifications & Tasks (M9)
+  - name: Dashboard & Audit (M10)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    UserSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        specialty: { type: string, nullable: true }
+        is_active: { type: boolean }
+        role:
+          type: object
+          properties:
+            id: { type: integer }
+            slug: { type: string, enum: [admin, coordinator, teacher] }
+            name: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+    WeeklyPlanInput:
+      type: object
+      required: [teacher_assignment_id, class_schedule_id, class_date, start_time, end_time, source_origin]
+      description: La fecha y las horas deben corresponder a una ocurrencia activa del horario del docente. Se admite una sola sesión por clase y fecha.
+      properties:
+        teacher_assignment_id: { type: integer }
+        class_schedule_id: { type: integer }
+        class_date: { type: string, format: date }
+        start_time: { type: string, example: '08:00' }
+        end_time: { type: string, example: '09:30' }
+        source_origin: { type: string, enum: [shared, personal] }
+        shared_session_version_id:
+          type: integer
+          nullable: true
+          description: Obligatorio si source_origin es shared; referencia una versión exacta.
+        personal_session_id:
+          type: integer
+          nullable: true
+          description: Obligatorio si source_origin es personal; debe pertenecer al usuario.
+        notes: { type: string, nullable: true }
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Estado del backend y base de datos
+      security: []
+      responses:
+        '200':
+          description: Sistema operativo
+  /auth/login:
+    post:
+      tags: [Auth & RBAC (M1)]
+      summary: Iniciar sesión y obtener token Sanctum (CU-01)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Autenticación exitosa
+        '401':
+          description: Credenciales inválidas
+  /auth/me:
+    get:
+      tags: [Auth & RBAC (M1)]
+      summary: Perfil actual y permisos efectivos
+      responses:
+        '200': { description: Usuario autenticado }
+  /auth/logout:
+    post:
+      tags: [Auth & RBAC (M1)]
+      summary: Cerrar sesión (revoca token actual)
+      responses:
+        '200': { description: Sesión cerrada }
+  /users:
+    get:
+      tags: [Auth & RBAC (M1)]
+      summary: Listar usuarios
+      responses:
+        '200': { description: Lista de usuarios }
+    post:
+      tags: [Auth & RBAC (M1)]
+      summary: Crear usuario (CU-02)
+      responses:
+        '201': { description: Usuario creado }
+  /users/{id}:
+    put:
+      tags: [Auth & RBAC (M1)]
+      summary: Actualizar usuario y rol
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Usuario actualizado }
+  /rbac/matrix:
+    get:
+      tags: [Auth & RBAC (M1)]
+      summary: Obtener matriz de roles, módulos y permisos (CU-02B)
+      responses:
+        '200': { description: Catálogo y matriz RBAC }
+  /rbac/roles:
+    post:
+      tags: [Auth & RBAC (M1)]
+      summary: Crear rol personalizado
+      responses:
+        '201': { description: Rol creado }
+  /rbac/roles/{id}:
+    delete:
+      tags: [Auth & RBAC (M1)]
+      summary: Eliminar rol (rechaza si is_system=true)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Rol eliminado }
+        '422': { description: Rol base del sistema protegido }
+  /rbac/roles/{id}/permissions:
+    put:
+      tags: [Auth & RBAC (M1)]
+      summary: Actualizar permisos asignados a un rol (CU-02B)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission_ids]
+              properties:
+                permission_ids:
+                  type: array
+                  items: { type: integer }
+      responses:
+        '200': { description: Permisos actualizados }
+  /academic/catalogs:
+    get:
+      tags: [Academic & Schedules (M2)]
+      summary: Años académicos, grados, secciones y asignaturas
+      responses:
+        '200': { description: Catálogos académicos }
+  /academic/years:
+    post:
+      tags: [Academic & Schedules (M2)]
+      summary: Crear año académico
+      responses:
+        '201': { description: Año creado }
+  /academic/assignments:
+    get:
+      tags: [Academic & Schedules (M2)]
+      summary: Listar asignaciones docentes (filtrable por profesor, año, grado)
+      responses:
+        '200': { description: Lista de asignaciones }
+    post:
+      tags: [Academic & Schedules (M2)]
+      summary: Crear asignación docente (Admin)
+      responses:
+        '201': { description: Asignación creada }
+  /academic/assignments/{id}:
+    delete:
+      tags: [Academic & Schedules (M2)]
+      summary: Desactivar/eliminar asignación docente
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Asignación actualizada }
+  /schedules:
+    get:
+      tags: [Academic & Schedules (M2)]
+      summary: Bloques horarios y ocurrencias por semana
+      parameters:
+        - in: query
+          name: week_start
+          schema: { type: string, format: date }
+        - in: query
+          name: teacher_id
+          schema: { type: integer }
+      responses:
+        '200': { description: Bloques horarios y clases fechadas }
+    post:
+      tags: [Academic & Schedules (M2)]
+      summary: Registrar bloque horario (Solo Admin)
+      responses:
+        '201': { description: Bloque creado }
+  /schedules/{id}:
+    put:
+      tags: [Academic & Schedules (M2)]
+      summary: Actualizar bloque horario (Solo Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Bloque actualizado }
+    delete:
+      tags: [Academic & Schedules (M2)]
+      summary: Eliminar bloque horario (Solo Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Bloque eliminado }
+  /schedules/{id}/exceptions:
+    post:
+      tags: [Academic & Schedules (M2)]
+      summary: Reprogramar o cancelar una fecha específica de clase (Solo Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Excepción registrada }
+  /collaboration/groups:
+    get:
+      tags: [Collaboration (M3)]
+      summary: Listar grupos de colaboración (docentes ven elegibles/propios; Coordinador/Admin ven todos)
+      responses:
+        '200': { description: Lista de grupos }
+    post:
+      tags: [Collaboration (M3)]
+      summary: Crear grupo de colaboración (requiere asignación activa en grado/año si es profesor)
+      responses:
+        '201': { description: Grupo creado }
+  /collaboration/groups/{id}:
+    get:
+      tags: [Collaboration (M3)]
+      summary: Detalle de grupo, miembros, ciclos y avance
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Detalle del grupo }
+    put:
+      tags: [Collaboration (M3)]
+      summary: Editar grupo (Solo Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Grupo actualizado }
+    delete:
+      tags: [Collaboration (M3)]
+      summary: Eliminar grupo (Solo Admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Grupo eliminado }
+  /collaboration/groups/{id}/members:
+    post:
+      tags: [Collaboration (M3)]
+      summary: Incorporar docente al grupo (validando asignación activa en grado/año)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Miembro agregado }
+  /collaboration/groups/{id}/cycles:
+    post:
+      tags: [Collaboration (M3)]
+      summary: Crear ciclo de planificación con duración flexible
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Ciclo creado }
+  /collaboration/cycles/{id}/responsibilities:
+    post:
+      tags: [Collaboration (M3)]
+      summary: Proponer o asignar responsabilidad en un ciclo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Responsabilidad propuesta }
+  /collaboration/responsibilities/{id}/respond:
+    post:
+      tags: [Collaboration (M3)]
+      summary: Aceptar, rechazar o marcar completada una responsabilidad
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [accepted, rejected, in_progress, completed] }
+                response_note: { type: string }
+      responses:
+        '200': { description: Estado actualizado }
+  /shared-sessions:
+    get:
+      tags: [Shared Sessions (M4)]
+      summary: Buscar sesiones compartidas del banco
+      responses:
+        '200': { description: Listado paginado de sesiones compartidas }
+    post:
+      tags: [Shared Sessions (M4)]
+      summary: Subir nueva sesión compartida (.doc/.docx/.pdf <= 20MB, compresión servidor)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [group_id, subject_id, title, file]
+              properties:
+                group_id: { type: integer }
+                planning_cycle_id: { type: integer }
+                subject_id: { type: integer }
+                title: { type: string }
+                unit_name: { type: string }
+                description: { type: string }
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: Sesión v1 creada }
+  /shared-sessions/{id}/versions:
+    post:
+      tags: [Shared Sessions (M4)]
+      summary: Subir nueva versión inmutable (v2, v3...)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Nueva versión creada sin alterar versiones previas }
+  /shared-sessions/versions/{versionId}/download:
+    get:
+      tags: [Shared Sessions (M4)]
+      summary: Descargar versión específica descomprimida en formato original
+      parameters:
+        - in: path
+          name: versionId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Flujo binario del documento original }
+  /personal-sessions:
+    get:
+      tags: [Personal Sessions (M5)]
+      summary: Listar Mis Sesiones privadas (solo propietario, RSEC-06)
+      responses:
+        '200': { description: Sesiones privadas del docente }
+    post:
+      tags: [Personal Sessions (M5)]
+      summary: Subir documento privado o guardar referencia compartida sin duplicar
+      responses:
+        '201': { description: Sesión personal registrada }
+  /personal-sessions/{id}/replace-file:
+    post:
+      tags: [Personal Sessions (M5)]
+      summary: Reemplazo simple de archivo privado (sin versionado en MVP)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Archivo reemplazado }
+  /personal-sessions/{id}/download:
+    get:
+      tags: [Personal Sessions (M5)]
+      summary: Descargar documento privado (solo propietario)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Descarga privada }
+  /personal-sessions/{id}:
+    delete:
+      tags: [Personal Sessions (M5)]
+      summary: Eliminar sesión personal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Sesión personal eliminada }
+  /weekly-plans:
+    get:
+      tags: [Weekly Planning (M6)]
+      summary: Obtener planificación semanal con bloques horarios y clases vinculadas
+      parameters:
+        - in: query
+          name: week_start
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Matriz semanal }
+    post:
+      tags: [Weekly Planning (M6)]
+      summary: Vincular sesión compartida (Opción A) o personal (Opción B) a una fecha y clase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeeklyPlanInput'
+      responses:
+        '201': { description: Planificación vinculada }
+        '403': { description: Asignación o documento fuera del alcance del docente }
+        '409': { description: La clase ya tiene una sesión vinculada }
+        '422': { description: Fecha, horario o versión no válidos }
+  /weekly-plans/{id}:
+    patch:
+      tags: [Weekly Planning (M6)]
+      summary: Actualizar estado o notas de planificación semanal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Planificación actualizada }
+    delete:
+      tags: [Weekly Planning (M6)]
+      summary: Desvincular planificación de clase
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Planificación eliminada }
+  /calendar:
+    get:
+      tags: [Calendar (M7)]
+      summary: Feed unificado de clases, planificaciones, eventos institucionales y vencimientos
+      parameters:
+        - in: query
+          name: start
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: end
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Eventos del calendario }
+  /calendar/events:
+    post:
+      tags: [Calendar (M7)]
+      summary: Crear evento institucional (Admin/Coordinador)
+      responses:
+        '201': { description: Evento creado }
+  /documents:
+    get:
+      tags: [Documentation (M8)]
+      summary: Repositorio transversal (personal propio, grupo, institucional)
+      responses:
+        '200': { description: Listado de documentos }
+    post:
+      tags: [Documentation (M8)]
+      summary: Subir documento transversal
+      responses:
+        '201': { description: Documento creado }
+  /documents/{id}/versions:
+    post:
+      tags: [Documentation (M8)]
+      summary: Subir nueva versión de documento compartido o institucional
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '201': { description: Versión registrada }
+  /documents/versions/{versionId}/download:
+    get:
+      tags: [Documentation (M8)]
+      summary: Descargar versión de documento con validación de acceso
+      parameters:
+        - in: path
+          name: versionId
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Binario del documento }
+  /notifications:
+    get:
+      tags: [Notifications & Tasks (M9)]
+      summary: Notificaciones internas y tareas pendientes
+      responses:
+        '200': { description: Bandeja de tareas y notificaciones }
+  /notifications/{id}/read:
+    post:
+      tags: [Notifications & Tasks (M9)]
+      summary: Marcar notificación como leída
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer }
+      responses:
+        '200': { description: Marcada como leída }
+  /dashboard:
+    get:
+      tags: [Dashboard & Audit (M10)]
+      summary: Resumen operativo adaptado al rol autenticado
+      responses:
+        '200': { description: Métricas y bloques del dashboard }
+  /audit-logs:
+    get:
+      tags: [Dashboard & Audit (M10)]
+      summary: Consultar bitácora de auditoría (Solo Admin/Coordinador)
+      responses:
+        '200': { description: Registros audit_logs }

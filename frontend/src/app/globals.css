@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+:root {
+  --color-primary: #6366F1;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #818CF8;
+  --color-on-secondary: #0F172A;
+  --color-accent: #059669;
+  --color-on-accent: #FFFFFF;
+  --color-background: #F5F3FF;
+  --color-foreground: #312E81;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #312E81;
+  --color-muted: #EBEFF9;
+  --color-muted-foreground: #475569;
+  --color-border: #E0E7FF;
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-ring: #6366F1;
+
+  --font-heading: "Crimson Pro", Georgia, serif;
+  --font-body: "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  --shadow-sm: 0 1px 2px rgba(49, 46, 129, 0.05);
+  --shadow-md: 0 4px 6px rgba(49, 46, 129, 0.08);
+  --shadow-lg: 0 10px 15px rgba(49, 46, 129, 0.1);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, .font-heading {
+    font-family: var(--font-heading);
+    letter-spacing: -0.01em;
+  }
+
+  button, a, [role="button"], select, input[type="checkbox"], input[type="radio"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Native <dialog> modal scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive table wrapper */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.table-wrapper thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+/* Form validation feedback only after user interaction */
+input:user-invalid,
+select:user-invalid,
+textarea:user-invalid {
+  border-color: var(--color-destructive);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
